@@ -1947,3 +1947,195 @@ func TestFakeVolumePoolFullPoolBeforeName(t *testing.T) {
 		t.Errorf("GetVolumePoolVolume for a missing volume: error = %v, want an HTTP 404 without an error reason", err)
 	}
 }
+
+func TestHasRegionPattern(t *testing.T) {
+	cases := []struct {
+		location string
+		want     bool
+	}{
+		{location: "us-central1", want: true},
+		{location: "us-west1", want: true},
+		{location: "europe-west4", want: true},
+		{location: "me-central2", want: true},
+		{location: "berlin-build0", want: true},
+		{location: "u-us-prp1", want: true},
+		{location: "u-germany-central1", want: true},
+		{location: "u-berlin-build0", want: true},
+		{location: "us-central1-a", want: false},
+		{location: "us-west1-c", want: false},
+		{location: "asia-northeast1-b", want: false},
+		{location: "berlin-build0-a", want: false},
+		{location: "u-us-prp1-a", want: false},
+		{location: "u-germany-central1-b", want: false},
+		{location: "u-berlin-build0-a", want: false},
+		{location: "us-west1-c-b-d", want: false},
+		{location: "us-west1-c-b-1", want: false},
+		{location: "us-central1-1-2-3", want: false},
+		{location: "us-central1-a-1", want: false},
+		{location: "u-us-prp1-a-1", want: false},
+		{location: "us-a", want: false},
+		{location: "", want: false},
+		{location: "us", want: false},
+		{location: "global", want: false},
+		{location: "us-", want: false},
+		{location: "-central1", want: false},
+		{location: "us--central1", want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.location, func(t *testing.T) {
+			if got := hasRegionPattern(tc.location); got != tc.want {
+				t.Errorf("hasRegionPattern(%q) = %v, want %v", tc.location, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDeduceRegionAndCreateBackupURI(t *testing.T) {
+	cases := []struct {
+		name            string
+		serviceLocation string
+		backupLocation  string
+		wantRegion      string
+		wantURI         string
+		wantErr         bool
+	}{
+		{
+			name:            "GDU region",
+			serviceLocation: "us-central1",
+			wantRegion:      "us-central1",
+			wantURI:         "projects/test-proj/locations/us-central1/backups/bk-1",
+		},
+		{
+			name:            "GDU zone",
+			serviceLocation: "us-central1-a",
+			wantRegion:      "us-central1",
+			wantURI:         "projects/test-proj/locations/us-central1/backups/bk-1",
+		},
+		{
+			name:            "GDU zone asia-northeast1-b",
+			serviceLocation: "asia-northeast1-b",
+			wantRegion:      "asia-northeast1",
+			wantURI:         "projects/test-proj/locations/asia-northeast1/backups/bk-1",
+		},
+		{
+			name:            "GDU region me-central2",
+			serviceLocation: "me-central2",
+			wantRegion:      "me-central2",
+			wantURI:         "projects/test-proj/locations/me-central2/backups/bk-1",
+		},
+		{
+			name:            "build region berlin-build0",
+			serviceLocation: "berlin-build0",
+			wantRegion:      "berlin-build0",
+			wantURI:         "projects/test-proj/locations/berlin-build0/backups/bk-1",
+		},
+		{
+			name:            "build zone berlin-build0-a",
+			serviceLocation: "berlin-build0-a",
+			wantRegion:      "berlin-build0",
+			wantURI:         "projects/test-proj/locations/berlin-build0/backups/bk-1",
+		},
+		{
+			name:            "TPC three-token region u-us-prp1",
+			serviceLocation: "u-us-prp1",
+			wantRegion:      "u-us-prp1",
+			wantURI:         "projects/test-proj/locations/u-us-prp1/backups/bk-1",
+		},
+		{
+			name:            "TPC four-token zone u-us-prp1-a",
+			serviceLocation: "u-us-prp1-a",
+			wantRegion:      "u-us-prp1",
+			wantURI:         "projects/test-proj/locations/u-us-prp1/backups/bk-1",
+		},
+		{
+			name:            "TPC three-token region u-germany-central1",
+			serviceLocation: "u-germany-central1",
+			wantRegion:      "u-germany-central1",
+			wantURI:         "projects/test-proj/locations/u-germany-central1/backups/bk-1",
+		},
+		{
+			name:            "TPC four-token zone u-germany-central1-b",
+			serviceLocation: "u-germany-central1-b",
+			wantRegion:      "u-germany-central1",
+			wantURI:         "projects/test-proj/locations/u-germany-central1/backups/bk-1",
+		},
+		{
+			name:            "explicit three-token backupLocation override",
+			serviceLocation: "u-germany-central1-b",
+			backupLocation:  "u-us-prp1",
+			wantRegion:      "u-us-prp1",
+			wantURI:         "projects/test-proj/locations/u-us-prp1/backups/bk-1",
+		},
+		{
+			name:            "explicit GDU backupLocation override from TPC zone",
+			serviceLocation: "u-us-prp1-a",
+			backupLocation:  "us-central1",
+			wantRegion:      "us-central1",
+			wantURI:         "projects/test-proj/locations/us-central1/backups/bk-1",
+		},
+		{
+			name:            "explicit zone backupLocation rejected",
+			serviceLocation: "u-us-prp1-a",
+			backupLocation:  "u-us-prp1-a",
+			wantErr:         true,
+		},
+		{
+			name:            "invalid multi-segment serviceLocation rejected",
+			serviceLocation: "us-west1-c-b-d",
+			wantErr:         true,
+		},
+		{
+			name:            "invalid multi-segment numeric serviceLocation rejected",
+			serviceLocation: "us-central1-1-2-3",
+			wantErr:         true,
+		},
+		{
+			name:            "invalid four-token non-zone backupLocation rejected",
+			serviceLocation: "us-central1-a",
+			backupLocation:  "us-central1-a-1",
+			wantErr:         true,
+		},
+		{
+			name:            "invalid four-token zone serviceLocation rejected after stripping",
+			serviceLocation: "us-central1-a-b",
+			wantErr:         true,
+		},
+		{
+			name:            "global backupLocation rejected",
+			serviceLocation: "us-central1-a",
+			backupLocation:  "global",
+			wantErr:         true,
+		},
+		{
+			name:            "empty serviceLocation rejected",
+			serviceLocation: "",
+			wantErr:         true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotRegion, err := deduceRegion(tc.serviceLocation, tc.backupLocation)
+			if err != nil {
+				if !tc.wantErr {
+					t.Fatalf("deduceRegion(%q, %q) unexpected error: %v", tc.serviceLocation, tc.backupLocation, err)
+				}
+			} else if !tc.wantErr && gotRegion != tc.wantRegion {
+				t.Errorf("deduceRegion(%q, %q) = %q, want %q", tc.serviceLocation, tc.backupLocation, gotRegion, tc.wantRegion)
+			}
+
+			gotURI, uriRegion, err := CreateBackupURI(tc.serviceLocation, "test-proj", "bk-1", tc.backupLocation)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("CreateBackupURI(%q, %q) error = %v, wantErr %v", tc.serviceLocation, tc.backupLocation, err, tc.wantErr)
+			}
+			if !tc.wantErr {
+				if uriRegion != tc.wantRegion {
+					t.Errorf("CreateBackupURI region = %q, want %q", uriRegion, tc.wantRegion)
+				}
+				if gotURI != tc.wantURI {
+					t.Errorf("CreateBackupURI URI = %q, want %q", gotURI, tc.wantURI)
+				}
+			}
+		})
+	}
+}

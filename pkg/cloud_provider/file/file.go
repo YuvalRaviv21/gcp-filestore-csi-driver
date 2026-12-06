@@ -1094,7 +1094,7 @@ func CreateBackupURI(serviceLocation, project, backupName, backupLocation string
 	}
 
 	if !hasRegionPattern(region) {
-		return "", "", fmt.Errorf("provided location did not match region pattern: %s", backupLocation)
+		return "", "", fmt.Errorf("provided location did not match region pattern: %s", region)
 	}
 	return backupURI(project, region, backupName), region, nil
 }
@@ -1117,12 +1117,16 @@ func deduceRegion(serviceLocation, backupLocation string) (string, error) {
 	return region, nil
 }
 
-// hasRegionPattern returns true if the give location matches the standard
-// region pattern. This expects regions to look like multiregion-regionsuffix.
-// Example: us-central1
+var (
+	regionPattern     = regexp.MustCompile(`^[^-]+-[^-]+(?:-[^-]+)?$`)
+	zoneSuffixPattern = regexp.MustCompile(`-[a-z]$`)
+)
+
+// hasRegionPattern returns true if the given location matches a 2- or 3-token
+// region pattern rather than a zone (zones end with a single lowercase letter
+// suffix such as -a). Examples: us-central1, u-us-prp1, u-germany-central1.
 func hasRegionPattern(location string) bool {
-	regionPattern := regexp.MustCompile("^[^-]+-[^-]+$")
-	return regionPattern.MatchString(location)
+	return regionPattern.MatchString(location) && !zoneSuffixPattern.MatchString(location)
 }
 
 func (manager *gcfsServiceManager) HasOperations(ctx context.Context, obj *ServiceInstance, operationType string, done bool) (bool, error) {
